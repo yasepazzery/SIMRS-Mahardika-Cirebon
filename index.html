@@ -99,7 +99,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
       
       <!-- Logo & Brand -->
-      <div class="flex items-center space-x-3 cursor-pointer" onclick="navigateToView('kiosk')">
+      <div class="flex items-center space-x-3 cursor-pointer" onclick="if(loggedInUser) navigateToDefaultRoleView();">
         <div class="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-lg shadow">
           +
         </div>
@@ -112,8 +112,8 @@
         </div>
       </div>
 
-      <!-- Quick Role / Screen Switcher Pills -->
-      <nav class="flex flex-wrap items-center bg-surface-container-low p-1 rounded-xl border border-slate-200 text-xs font-semibold gap-1">
+      <!-- Quick Role / Screen Switcher Pills (Tampil setelah login sesuai role) -->
+      <nav id="main-nav" class="hidden flex-wrap items-center bg-surface-container-low p-1 rounded-xl border border-slate-200 text-xs font-semibold gap-1">
         <button id="nav-kiosk" onclick="navigateToView('kiosk')" class="top-nav-btn px-2.5 py-1.5 rounded-lg bg-primary-container text-white shadow-sm transition flex items-center gap-1">
           <span class="material-symbols-outlined text-[16px]">touch_app</span>
           <span>1. Kiosk Lobi</span>
@@ -145,12 +145,13 @@
         </button>
       </nav>
 
-      <!-- Status Mode Pill -->
-      <div class="hidden lg:flex items-center">
-        <span class="px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-[11px] font-bold flex items-center gap-1">
-          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Audio Synthesizer Ready</span>
-        </span>
+      <!-- User Session & Status Mode Pill (Tampil setelah login) -->
+      <div id="user-session-bar" class="hidden items-center gap-2">
+        <span id="user-session-badge" class="px-2.5 py-1 bg-blue-50 text-primary border border-blue-200 rounded-lg text-[11px] font-bold"></span>
+        <button onclick="handleLogout()" class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1" title="Keluar dari akun">
+          <span class="material-symbols-outlined text-[14px]">logout</span>
+          <span>Keluar</span>
+        </button>
       </div>
 
     </div>
@@ -940,7 +941,18 @@
 
   <!-- CLIENT LOGIC & REAL AUDIO TTS ENGINE -->
   <script>
-    var currentView = 'kiosk';
+    var currentView = 'auth';
+    var loggedInUser = null;
+    var ROLE_ALLOWED_VIEWS = {
+      'PASIEN': ['portal', 'kiosk', 'tv'],
+      'DOKTER': ['doctor', 'tv', 'kiosk'],
+      'ADMIN_FARMASI': ['admin', 'doctor', 'kiosk', 'tv', 'portal']
+    };
+    var ROLE_DEFAULT_VIEW = {
+      'PASIEN': 'portal',
+      'DOKTER': 'doctor',
+      'ADMIN_FARMASI': 'admin'
+    };
     var selectedGuarantor = 'BPJS';
 
     var localMockState = {
@@ -1031,7 +1043,74 @@
       }, 100);
     }
 
+    function applyRoleSession(user) {
+      loggedInUser = user;
+      var nav = document.getElementById('main-nav');
+      var sessionBar = document.getElementById('user-session-bar');
+      var badge = document.getElementById('user-session-badge');
+
+      if (nav) {
+        nav.classList.remove('hidden');
+        nav.classList.add('flex');
+      }
+      if (sessionBar) {
+        sessionBar.classList.remove('hidden');
+        sessionBar.classList.add('flex');
+      }
+
+      var roleLabels = {
+        'PASIEN': 'Pasien',
+        'DOKTER': 'Dokter',
+        'ADMIN_FARMASI': 'Admin & Farmasi'
+      };
+      if (badge) {
+        badge.innerText = (user.name || 'Pengguna') + ' (' + (roleLabels[user.role] || user.role) + ')';
+      }
+
+      var allowed = ROLE_ALLOWED_VIEWS[user.role] || ['portal'];
+      ['kiosk', 'tv', 'doctor', 'admin', 'portal', 'auth'].forEach(function(v) {
+        var btn = document.getElementById('nav-' + v);
+        if (!btn) return;
+        if (allowed.indexOf(v) !== -1) btn.classList.remove('hidden');
+        else btn.classList.add('hidden');
+      });
+    }
+
+    function navigateToDefaultRoleView() {
+      if (!loggedInUser) {
+        navigateToView('auth');
+        return;
+      }
+      var defaultView = ROLE_DEFAULT_VIEW[loggedInUser.role] || 'portal';
+      navigateToView(defaultView);
+    }
+
+    function handleLogout() {
+      loggedInUser = null;
+      var nav = document.getElementById('main-nav');
+      var sessionBar = document.getElementById('user-session-bar');
+      if (nav) {
+        nav.classList.add('hidden');
+        nav.classList.remove('flex');
+      }
+      if (sessionBar) {
+        sessionBar.classList.add('hidden');
+        sessionBar.classList.remove('flex');
+      }
+      navigateToView('auth');
+      showToast('Anda telah keluar dari sistem.', 'success');
+    }
+
     function navigateToView(viewId) {
+      if (!loggedInUser && viewId !== 'auth') {
+        viewId = 'auth';
+      } else if (loggedInUser && viewId !== 'auth') {
+        var allowed = ROLE_ALLOWED_VIEWS[loggedInUser.role] || [];
+        if (allowed.indexOf(viewId) === -1) {
+          showToast('Akses menu ini tidak tersedia untuk peran Anda.', 'error');
+          return;
+        }
+      }
       currentView = viewId;
       document.querySelectorAll('.app-view').forEach(function(el) { el.classList.add('hidden'); });
       var target = document.getElementById('view-' + viewId);
@@ -1097,9 +1176,49 @@
     }
 
     function handleAuthSubmit(roleType) {
-      showToast("Login Berhasil! Mengalihkan ke dashboard...", "success");
-      if (roleType === 'staff') navigateToView('doctor');
-      else navigateToView('portal');
+      if (roleType === 'staff') {
+        var nip = (document.getElementById('login-staff-nip').value || '').trim();
+        var pass = (document.getElementById('login-staff-pass').value || '').trim();
+        var totp = (document.getElementById('login-staff-totp').value || '').trim();
+        if (!nip) {
+          showToast("NIP / ID Karyawan wajib diisi.", "error");
+          return;
+        }
+        if (totp !== '123456' && totp !== '742918') {
+          showToast("Kode MFA TOTP salah! Gunakan 123456 atau 742918.", "error");
+          return;
+        }
+        var isAdmin = nip.toUpperCase() === 'ADM-012';
+        if (isAdmin && pass !== 'admin123' && pass !== 'dokter123') {
+          showToast("Kata sandi Admin Farmasi salah.", "error");
+          return;
+        }
+        if (!isAdmin && pass !== 'dokter123' && pass !== 'admin123') {
+          showToast("Kata sandi Dokter salah.", "error");
+          return;
+        }
+        var staffUser = isAdmin
+          ? { name: 'Siti Nurhaliza, S.Farm', role: 'ADMIN_FARMASI', nip_or_nik: nip }
+          : { name: 'dr. Handoko, Sp.PD', role: 'DOKTER', nip_or_nik: nip };
+        applyRoleSession(staffUser);
+        showToast("Login Berhasil! Selamat datang, " + staffUser.name, "success");
+        navigateToDefaultRoleView();
+      } else {
+        var nik = (document.getElementById('login-patient-id').value || '').trim();
+        var pPass = (document.getElementById('login-patient-pass').value || '').trim();
+        if (!nik) {
+          showToast("NIK / No. WhatsApp wajib diisi.", "error");
+          return;
+        }
+        if (pPass !== 'pasien123' && pPass !== '') {
+          showToast("Kata sandi pasien salah.", "error");
+          return;
+        }
+        var patientUser = { name: 'Ny. Siti Rahmawati', role: 'PASIEN', nip_or_nik: nik };
+        applyRoleSession(patientUser);
+        showToast("Login Berhasil! Selamat datang di Portal Pasien.", "success");
+        navigateToDefaultRoleView();
+      }
     }
 
     function setKioskPenjamin(type) {
@@ -1476,7 +1595,7 @@
     }, 1000);
 
     window.addEventListener('DOMContentLoaded', () => {
-      navigateToView('kiosk');
+      navigateToView('auth');
     });
   </script>
 </body>

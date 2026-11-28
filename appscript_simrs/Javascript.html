@@ -5,10 +5,23 @@
    */
 
   // Current State
-  var currentView = 'kiosk';
+  var currentView = 'auth';
+  var loggedInUser = null;
   var selectedGuarantor = 'BPJS';
   var currentDoctorData = null;
   var cachedQueueState = null;
+
+  var ROLE_ALLOWED_VIEWS = {
+    'PASIEN': ['portal', 'kiosk', 'tv'],
+    'DOKTER': ['doctor', 'tv', 'kiosk'],
+    'ADMIN_FARMASI': ['admin', 'doctor', 'kiosk', 'tv', 'portal']
+  };
+
+  var ROLE_DEFAULT_VIEW = {
+    'PASIEN': 'portal',
+    'DOKTER': 'doctor',
+    'ADMIN_FARMASI': 'admin'
+  };
 
   // Local Mock State (Fallback jika dijalankan langsung di luar Apps Script)
   var localMockState = {
@@ -67,6 +80,45 @@
   }
 
   function handleLocalMock(action, payload) {
+    if (action === 'login') {
+      var id = (payload.identifier || '').trim();
+      var pass = (payload.password || '').trim();
+      var totp = (payload.totpCode || '').trim();
+      if (!id) return { success: false, message: 'Nomor Identitas (NIK/NIP) wajib diisi.' };
+
+      if (payload.roleType === 'staff') {
+        if (!totp || (totp !== '123456' && totp !== '742918')) {
+          return { success: false, message: 'Kode MFA TOTP tidak cocok. Gunakan 123456 atau 742918.' };
+        }
+        if (id.toUpperCase() === 'ADM-012') {
+          if (pass !== 'admin123' && pass !== 'dokter123') {
+            return { success: false, message: 'Kata sandi petugas salah.' };
+          }
+          return {
+            success: true,
+            message: 'Login berhasil! Selamat datang, Siti Nurhaliza, S.Farm.',
+            user: { id: 'usr-003', name: 'Siti Nurhaliza, S.Farm', nip_or_nik: 'ADM-012', role: 'ADMIN_FARMASI' }
+          };
+        }
+        if (pass !== 'dokter123' && pass !== 'admin123') {
+          return { success: false, message: 'Kata sandi dokter salah.' };
+        }
+        return {
+          success: true,
+          message: 'Login berhasil! Selamat datang, dr. Handoko, Sp.PD.',
+          user: { id: 'usr-002', name: 'dr. Handoko, Sp.PD', nip_or_nik: id, role: 'DOKTER', poli_id: 'poli-int' }
+        };
+      } else {
+        if (pass !== 'pasien123' && pass !== '') {
+          return { success: false, message: 'Kata sandi pasien salah.' };
+        }
+        return {
+          success: true,
+          message: 'Login berhasil! Selamat datang di Portal Pasien.',
+          user: { id: 'usr-001', name: 'Ny. Siti Rahmawati', nip_or_nik: id, role: 'PASIEN', no_rm: '#RM-2026-8812' }
+        };
+      }
+    }
     if (action === 'getQueueState') {
       return { success: true, activeCall: localMockState.activeCall, otherClinics: localMockState.otherClinics, queues: localMockState.queues };
     }
@@ -161,9 +213,85 @@
   }
 
   /**
+   * Role-Based Menu & Session Management
+   */
+  function applyRoleSession(user) {
+    loggedInUser = user;
+    var nav = document.getElementById('main-nav');
+    var sessionBar = document.getElementById('user-session-bar');
+    var badge = document.getElementById('user-session-badge');
+    var resetBtn = document.getElementById('btn-reset-db');
+
+    if (nav) {
+      nav.classList.remove('hidden');
+      nav.classList.add('flex');
+    }
+    if (sessionBar) {
+      sessionBar.classList.remove('hidden');
+      sessionBar.classList.add('flex');
+    }
+
+    var roleLabels = {
+      'PASIEN': 'Pasien',
+      'DOKTER': 'Dokter',
+      'ADMIN_FARMASI': 'Admin & Farmasi'
+    };
+    if (badge) {
+      badge.innerText = (user.name || 'Pengguna') + ' (' + (roleLabels[user.role] || user.role) + ')';
+    }
+    if (resetBtn) {
+      if (user.role === 'ADMIN_FARMASI') resetBtn.classList.remove('hidden');
+      else resetBtn.classList.add('hidden');
+    }
+
+    var allowed = ROLE_ALLOWED_VIEWS[user.role] || ['portal'];
+    ['kiosk', 'tv', 'doctor', 'admin', 'portal', 'auth'].forEach(function(v) {
+      var btn = document.getElementById('nav-' + v);
+      if (!btn) return;
+      if (allowed.indexOf(v) !== -1) btn.classList.remove('hidden');
+      else btn.classList.add('hidden');
+    });
+  }
+
+  function navigateToDefaultRoleView() {
+    if (!loggedInUser) {
+      navigateToView('auth');
+      return;
+    }
+    var defaultView = ROLE_DEFAULT_VIEW[loggedInUser.role] || 'portal';
+    navigateToView(defaultView);
+  }
+
+  function handleLogout() {
+    loggedInUser = null;
+    var nav = document.getElementById('main-nav');
+    var sessionBar = document.getElementById('user-session-bar');
+    if (nav) {
+      nav.classList.add('hidden');
+      nav.classList.remove('flex');
+    }
+    if (sessionBar) {
+      sessionBar.classList.add('hidden');
+      sessionBar.classList.remove('flex');
+    }
+    navigateToView('auth');
+    showToast('Anda telah keluar dari sistem.', 'success');
+  }
+
+  /**
    * Router Tampilan (Navigation Switching)
    */
   function navigateToView(viewId) {
+    if (!loggedInUser && viewId !== 'auth') {
+      viewId = 'auth';
+    } else if (loggedInUser && viewId !== 'auth') {
+      var allowed = ROLE_ALLOWED_VIEWS[loggedInUser.role] || [];
+      if (allowed.indexOf(viewId) === -1) {
+        showToast('Akses menu ini tidak tersedia untuk peran Anda.', 'error');
+        return;
+      }
+    }
+
     currentView = viewId;
     document.querySelectorAll('.app-view').forEach(function(el) {
       el.classList.add('hidden');
@@ -262,15 +390,12 @@
     callServer('login', payload, function(res) {
       if (res.success) {
         showToast(res.message, "success");
-        if (roleType === 'staff') {
-          if (res.user && res.user.role === 'ADMIN_FARMASI') {
-            navigateToView('admin');
-          } else {
-            navigateToView('doctor');
-          }
-        } else {
-          navigateToView('portal');
-        }
+        var userObj = res.user || {
+          name: roleType === 'staff' ? 'Petugas Medis' : 'Pasien',
+          role: roleType === 'staff' ? 'DOKTER' : 'PASIEN'
+        };
+        applyRoleSession(userObj);
+        navigateToDefaultRoleView();
       } else {
         showToast(res.message, "error");
       }
@@ -918,7 +1043,7 @@
 
   // Initialize Default View on Page Load
   window.addEventListener('DOMContentLoaded', function() {
-    var initial = typeof INITIAL_VIEW !== 'undefined' ? INITIAL_VIEW : 'kiosk';
+    var initial = typeof INITIAL_VIEW !== 'undefined' ? INITIAL_VIEW : 'auth';
     navigateToView(initial);
   });
 </script>

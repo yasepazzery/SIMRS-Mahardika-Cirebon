@@ -14,8 +14,8 @@ function doGet(e) {
 
   var template = HtmlService.createTemplateFromFile('Index');
   
-  // Mengirim parameter view jika ada di URL
-  template.initialView = (e && e.parameter && e.parameter.view) ? e.parameter.view : 'kiosk';
+  // Mengirim parameter view jika ada di URL (default ke halaman login/auth)
+  template.initialView = (e && e.parameter && e.parameter.view) ? e.parameter.view : 'auth';
 
   return template.evaluate()
     .setTitle('SIMRS RS Mahardika Cirebon')

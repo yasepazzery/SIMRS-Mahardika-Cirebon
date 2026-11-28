@@ -19,7 +19,7 @@
     <div class="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3">
       
       <!-- Logo & Brand -->
-      <div class="flex items-center space-x-3 cursor-pointer" onclick="navigateToView('kiosk')">
+      <div class="flex items-center space-x-3 cursor-pointer" onclick="if(loggedInUser) navigateToDefaultRoleView();">
         <div class="w-9 h-9 rounded-xl bg-primary text-white flex items-center justify-center font-bold text-lg shadow">
           +
         </div>
@@ -32,8 +32,8 @@
         </div>
       </div>
 
-      <!-- Quick Role / Screen Switcher Pills -->
-      <nav class="flex flex-wrap items-center bg-surface-container-low p-1 rounded-xl border border-slate-200 text-xs font-semibold gap-1">
+      <!-- Quick Role / Screen Switcher Pills (Tampil setelah login sesuai role) -->
+      <nav id="main-nav" class="hidden flex-wrap items-center bg-surface-container-low p-1 rounded-xl border border-slate-200 text-xs font-semibold gap-1">
         <button id="nav-kiosk" onclick="navigateToView('kiosk')" class="top-nav-btn px-2.5 py-1.5 rounded-lg bg-primary-container text-white shadow-sm transition flex items-center gap-1">
           <span class="material-symbols-outlined text-[16px]">touch_app</span>
           <span>Kiosk Lobi</span>
@@ -65,10 +65,15 @@
         </button>
       </nav>
 
-      <!-- Reset Database Utility Button -->
-      <div class="hidden xl:flex items-center">
-        <button onclick="if(confirm('Reset ulang data demo SIMRS ke kondisi awal?')){callServer('resetDatabase',{},function(r){alert(r.message);location.reload();});}" class="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-[11px] font-semibold transition" title="Kembalikan data ke awal">
+      <!-- User Session & Reset DB Utility (Tampil setelah login) -->
+      <div id="user-session-bar" class="hidden items-center gap-2">
+        <span id="user-session-badge" class="px-2.5 py-1 bg-blue-50 text-primary border border-blue-200 rounded-lg text-[11px] font-bold"></span>
+        <button id="btn-reset-db" onclick="if(confirm('Reset ulang data demo SIMRS ke kondisi awal?')){callServer('resetDatabase',{},function(r){alert(r.message);location.reload();});}" class="hidden px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-[11px] font-semibold transition" title="Kembalikan data ke awal">
           ↺ Reset DB
+        </button>
+        <button onclick="handleLogout()" class="px-2.5 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-[11px] font-bold transition flex items-center gap-1" title="Keluar dari akun">
+          <span class="material-symbols-outlined text-[14px]">logout</span>
+          <span>Keluar</span>
         </button>
       </div>
 
